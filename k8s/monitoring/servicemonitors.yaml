@@ -1,0 +1,28 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: dv-s23069584-0878-app
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [dv-s23069584-0878]
+  selector:
+    matchLabels: {app: photo-gallery}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: dv-s23069584-0878-postgres
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [dv-s23069584-0878]
+  selector:
+    matchLabels: {app: postgres-exporter}
+  endpoints:
+    - port: metrics
+      interval: 30s
