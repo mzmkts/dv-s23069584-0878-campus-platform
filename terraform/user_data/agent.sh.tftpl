@@ -1,0 +1,33 @@
+#!/bin/bash
+# VM bootstrap for the k3s agent (private subnet, no external IP). Rendered by Terraform.
+set -euxo pipefail
+mkdir -p /opt/dv
+[ -f /opt/dv/bootstrap.done ] && exit 0
+exec > >(tee -a /var/log/dv-bootstrap.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update -y
+apt-get install -y curl jq
+
+secret() {
+  local tok
+  tok="$(curl -sf -H 'Metadata-Flavor: Google' \
+    http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token | jq -r .access_token)"
+  curl -sf -H "Authorization: Bearer $tok" \
+    "https://secretmanager.googleapis.com/v1/projects/${project_id}/secrets/$1/versions/latest:access" \
+    | jq -r .payload.data | base64 -d
+}
+K3S_TOKEN="$(secret ${prefix}-k3s-token)"
+
+# wait until the server API answers, then join
+until curl -sk --max-time 3 https://${server_ip}:6443/ping >/dev/null; do
+  echo "waiting for k3s server ${server_ip}..."; sleep 5
+done
+
+curl -sfL https://get.k3s.io | \
+  INSTALL_K3S_VERSION="${k3s_version}" K3S_URL="https://${server_ip}:6443" K3S_TOKEN="$K3S_TOKEN" \
+  sh -s - agent \
+    --node-name ${prefix}-agent \
+    --node-label dv/tier=data
+
+echo "bootstrapped $(date -u +%FT%TZ)" > /opt/dv/bootstrap.done
