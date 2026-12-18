@@ -1,0 +1,44 @@
+# Documented rollback: run this workflow (Actions -> rollback -> Run workflow).
+#   tag empty  -> `kubectl rollout undo` to the previous revision (fastest)
+#   tag v1.0.0 -> redeploy that earlier release (or a git SHA that is still in Artifact Registry)
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag or SHA to redeploy (empty = previous revision)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  GCP_ZONE: ${{ vars.GCP_ZONE }}
+  SERVER_NAME: ${{ vars.SERVER_NAME }}
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Roll back on the server
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$TAG" ]; then
+            .github/scripts/remote-deploy.sh "$TAG"
+          else
+            .github/scripts/remote-deploy.sh --rollback
+          fi
+      - name: Smoke test
+        run: ops/healthcheck.sh "http://${{ vars.SERVER_IP }}"

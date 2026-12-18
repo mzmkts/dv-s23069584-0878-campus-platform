@@ -1,0 +1,66 @@
+# CD: every merge to main -> build -> push to Artifact Registry (tag = git SHA) -> deploy.
+# Cloud access is Workload Identity Federation (GitHub OIDC: no long-lived keys). Deployment is an
+# IAP-tunnelled SSH command on the server (OS Login), so no port 22 is exposed.
+# Required repository VARIABLES (not secrets), printed by `terraform output github_variables`:
+#   GCP_PROJECT_ID, GCP_REGION, GCP_ZONE, SERVER_NAME, SERVER_IP, GCP_WIF_PROVIDER, GCP_CI_SA
+name: cd
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "*.md"]
+
+permissions:
+  id-token: write # OIDC token for Workload Identity Federation
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  PREFIX: dv-s23069584-0878
+  REGISTRY: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/dv-s23069584-0878-images
+  GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  GCP_ZONE: ${{ vars.GCP_ZONE }}
+  SERVER_NAME: ${{ vars.SERVER_NAME }}
+
+jobs:
+  deploy:
+    name: build-push-deploy
+    runs-on: ubuntu-latest
+    if: ${{ vars.GCP_WIF_PROVIDER != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Docker login to Artifact Registry
+        run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
+
+      - name: Build and push images (tag = git SHA, never latest)
+        env:
+          TAG: ${{ github.sha }}
+        run: |
+          docker build -t "$REGISTRY/campus-app:$TAG" .
+          docker build -f ops/Dockerfile -t "$REGISTRY/ops:$TAG" .
+          docker push "$REGISTRY/campus-app:$TAG"
+          docker push "$REGISTRY/ops:$TAG"
+
+      - name: Upload the release bundle (k8s manifests + ops scripts)
+        env:
+          TAG: ${{ github.sha }}
+        run: |
+          tar -czf bundle.tgz k8s ops
+          gcloud storage cp bundle.tgz "gs://$PREFIX-artifacts/releases/$TAG.tgz"
+
+      - name: Deploy on the k3s server (IAP SSH)
+        run: .github/scripts/remote-deploy.sh "${{ github.sha }}"
+
+      - name: Smoke test the public URL (the SHA must be the one serving traffic)
+        run: ops/healthcheck.sh "http://${{ vars.SERVER_IP }}" "${{ github.sha }}"
