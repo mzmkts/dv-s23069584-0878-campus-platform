@@ -1,3 +1,4 @@
+# redeploy marker: gives rollback a second revision with the version in the pod template
 apiVersion: v1
 kind: ConfigMap
 metadata:
