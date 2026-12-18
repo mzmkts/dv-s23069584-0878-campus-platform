@@ -1,0 +1,64 @@
+# ClickHouse analytics store (variant clickhouse_required: yes). The app inserts one
+# event per write into campus.events (CLICKHOUSE_URL_FILE from the synced secret).
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-s23069584-0878-clickhouse
+  namespace: dv-s23069584-0878
+  labels: {app: clickhouse}
+spec:
+  clusterIP: None
+  selector: {app: clickhouse}
+  ports:
+    - {name: http, port: 8123, targetPort: 8123}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dv-s23069584-0878-clickhouse
+  namespace: dv-s23069584-0878
+spec:
+  serviceName: dv-s23069584-0878-clickhouse
+  replicas: 1
+  selector:
+    matchLabels: {app: clickhouse}
+  template:
+    metadata:
+      labels: {app: clickhouse}
+    spec:
+      nodeSelector:
+        dv/tier: data
+      containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:25.3
+          env:
+            - {name: CLICKHOUSE_DB, value: campus}
+            - {name: CLICKHOUSE_USER, value: analytics}
+            - {name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: "1"}
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: dv-s23069584-0878-clickhouse, key: password}
+          ports:
+            - {name: http, containerPort: 8123}
+          readinessProbe:
+            httpGet: {path: /ping, port: 8123}
+            periodSeconds: 5
+            failureThreshold: 20
+          livenessProbe:
+            httpGet: {path: /ping, port: 8123}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1536Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/clickhouse}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 5Gi

@@ -1,0 +1,51 @@
+# Database metrics for Prometheus. Connects as app_ro (read-only + pg_monitor).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dv-s23069584-0878-postgres-exporter
+  namespace: dv-s23069584-0878
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres-exporter}
+  template:
+    metadata:
+      labels: {app: postgres-exporter}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+        - name: exporter
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+          env:
+            - {name: DATA_SOURCE_URI, value: "dv-s23069584-0878-postgres:5432/photos?sslmode=disable"}
+            - {name: DATA_SOURCE_USER, value: app_ro}
+            - {name: DATA_SOURCE_PASS_FILE, value: /secrets/ro/password}
+          ports:
+            - {name: metrics, containerPort: 9187}
+          readinessProbe:
+            httpGet: {path: /, port: 9187}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          volumeMounts:
+            - {name: ro, mountPath: /secrets/ro, readOnly: true}
+      volumes:
+        - name: ro
+          secret: {secretName: dv-s23069584-0878-db-app-ro}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-s23069584-0878-postgres-exporter
+  namespace: dv-s23069584-0878
+  labels: {app: postgres-exporter}
+spec:
+  selector: {app: postgres-exporter}
+  ports:
+    - {name: metrics, port: 9187, targetPort: 9187}
