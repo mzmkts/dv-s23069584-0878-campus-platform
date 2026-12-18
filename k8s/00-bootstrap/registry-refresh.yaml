@@ -53,6 +53,11 @@ spec:
               # official Google Cloud CLI image (includes kubectl)
               image: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable
               command: ["/bin/sh", "-ec"]
+              env:
+                # cluster DNS cannot resolve metadata.google.internal: use the metadata IP
+                - {name: GCE_METADATA_HOST, value: "169.254.169.254"}
+                - {name: GCE_METADATA_ROOT, value: "169.254.169.254"}
+                - {name: GCE_METADATA_IP, value: "169.254.169.254"}
               args:
                 - |
                   TOKEN="$(gcloud auth print-access-token)"

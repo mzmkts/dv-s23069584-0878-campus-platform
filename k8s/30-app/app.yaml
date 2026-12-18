@@ -16,6 +16,8 @@ data:
   # files (photos) go to Cloud Storage through the node's service account (ADC, no keys)
   STORAGE_BACKEND: gcs
   GOOGLE_CLOUD_PROJECT: "${PROJECT_ID}"
+  # cluster DNS cannot resolve metadata.google.internal; the IP always works from a pod on a GCE node
+  GCE_METADATA_HOST: "169.254.169.254"
   BUCKET: "${BUCKET_FILES}"
   # app connects as app_rw; the password comes from DB_PASSWORD_FILE (External Secrets)
   DB_URL: "postgresql+psycopg://app_rw:${DB_PASSWORD}@dv-s23069584-0878-postgres:5432/photos"
