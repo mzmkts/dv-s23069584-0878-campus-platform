@@ -1,0 +1,166 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dv-s23069584-0878-app-config
+  namespace: dv-s23069584-0878
+data:
+  APP_NAME: photo-gallery
+  APP_OWNER: "Akhmetzhanov Kalzhan (s23069584)"
+  APP_VERSION: "${APP_VERSION}"
+  GIT_SHA: "${GIT_SHA}"
+  LOG_LEVEL: INFO
+  LOG_FORMAT: json
+  # variant: password policy
+  PASSWORD_MIN_LENGTH: "16"
+  PASSWORD_REQUIRE_SYMBOL: "false"
+  # files (photos) go to Cloud Storage through the node's service account (ADC, no keys)
+  STORAGE_BACKEND: gcs
+  BUCKET: "${BUCKET_FILES}"
+  # app connects as app_rw; the password comes from DB_PASSWORD_FILE (External Secrets)
+  DB_URL: "postgresql+psycopg://app_rw:${DB_PASSWORD}@dv-s23069584-0878-postgres:5432/photos"
+  DB_PASSWORD_FILE: /secrets/db/password
+  SECRET_KEY_FILE: /secrets/app/secret-key
+  CLICKHOUSE_URL_FILE: /secrets/ch/url
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dv-s23069584-0878-app
+  namespace: dv-s23069584-0878
+  labels: {app: photo-gallery}
+spec:
+  replicas: 2
+  revisionHistoryLimit: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0   # zero-error rolling update
+      maxSurge: 1
+  selector:
+    matchLabels: {app: photo-gallery}
+  template:
+    metadata:
+      labels: {app: photo-gallery}
+    spec:
+      imagePullSecrets:
+        - name: gar-pull
+      terminationGracePeriodSeconds: 30
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: photo-gallery}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: app
+          image: ${APP_IMAGE}
+          ports:
+            - {name: http, containerPort: 8000}
+          envFrom:
+            - configMapRef: {name: dv-s23069584-0878-app-config}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 3
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"] # let the endpoint be removed before SIGTERM
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: s-db, mountPath: /secrets/db, readOnly: true}
+            - {name: s-app, mountPath: /secrets/app, readOnly: true}
+            - {name: s-ch, mountPath: /secrets/ch, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: s-db
+          secret: {secretName: dv-s23069584-0878-db-app-rw}
+        - name: s-app
+          secret: {secretName: dv-s23069584-0878-app-secret-key}
+        - name: s-ch
+          secret:
+            secretName: dv-s23069584-0878-clickhouse
+            items:
+              - {key: url, path: url}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-s23069584-0878-app
+  namespace: dv-s23069584-0878
+  labels: {app: photo-gallery}
+spec:
+  selector: {app: photo-gallery}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dv-s23069584-0878-app
+  namespace: dv-s23069584-0878
+spec:
+  ingressClassName: traefik # bundled with k3s; served on the server's public IP :80
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dv-s23069584-0878-app
+                port: {name: http}
+---
+# Variant: hpa_cpu_target = 60 %
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: dv-s23069584-0878-app
+  namespace: dv-s23069584-0878
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: dv-s23069584-0878-app
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dv-s23069584-0878-app
+  namespace: dv-s23069584-0878
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: photo-gallery}
