@@ -38,7 +38,13 @@ check() {
 check /healthz
 check /readyz
 
-info="$(curl -s --max-time "$T" "${BASE}/info" || true)"
+# during a rolling update an old pod can still answer for a few seconds: wait for the expected version
+info=""
+for ((i = 1; i <= ${HEALTH_VERSION_WAIT:-12}; i++)); do
+  info="$(curl -s --max-time "$T" "${BASE}/info" || true)"
+  [[ -z "$WANT" ]] || grep -q "$WANT" <<<"$info" && break
+  sleep 5
+done
 if [[ -z "$info" ]]; then
   echo "FAIL /info -> no response" >&2; fail=1
 else
