@@ -26,7 +26,9 @@ spec:
               from urllib.parse import quote
               from app.db import Database
               pw = open(os.environ["DB_PASSWORD_FILE"]).read().strip()
-              Database(f"postgresql+psycopg://admin:{quote(pw, safe='')}@dv-s23069584-0878-postgres:5432/photos").create_schema()
+              db = Database(f"postgresql+psycopg://admin:{quote(pw, safe='')}@dv-s23069584-0878-postgres:5432/photos")
+              db.create_schema()
+              db.grant_backup_role()
               print("schema ready")
           env:
             - {name: DB_PASSWORD_FILE, value: /secrets/admin/password}
