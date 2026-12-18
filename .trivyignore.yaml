@@ -1,0 +1,35 @@
+# Accepted Trivy misconfiguration findings. Each entry is scoped to specific files and has a reason
+# (the report lists them under "Accepted exceptions"). Everything else still blocks the build.
+misconfigurations:
+  - id: GCP-0031
+    paths: [terraform/compute.tf]
+    statement: >-
+      The k3s server is the only public entry point (Traefik on 80/443, firewall-restricted, SSH only
+      through IAP). The agent node with the databases has no external IP.
+  - id: KSV-0014
+    paths:
+      - k8s/10-data/postgres.yaml
+      - k8s/10-data/clickhouse.yaml
+      - k8s/logging/loki.yaml
+      - k8s/00-bootstrap/registry-refresh.yaml
+    statement: >-
+      Stateful services write to their data directory, /tmp and /var/run; a read-only root filesystem
+      would need several emptyDir mounts per image. The registry-refresh job writes the gcloud config
+      cache. Data lives on dedicated PVCs; no secrets are on the writable layer.
+  - id: KSV-0118
+    paths:
+      - k8s/10-data/postgres.yaml
+      - k8s/10-data/clickhouse.yaml
+      - k8s/00-bootstrap/registry-refresh.yaml
+    statement: >-
+      Official database images start as root only to fix volume ownership and then drop to their own
+      service user (postgres, clickhouse). The registry-refresh job only calls the metadata server and
+      kubectl. Pod-level hardening (non-root, drop capabilities) is listed as future work in the report.
+  - id: KSV-0109
+    paths:
+      - k8s/10-data/postgres.yaml
+      - k8s/30-app/app.yaml
+    statement: >-
+      False positive: the ConfigMaps hold file paths (DB_PASSWORD_FILE, SECRET_KEY_FILE), policy numbers
+      and the SQL text "CREATE ROLE ... PASSWORD" without any value. Real passwords come from External
+      Secrets (Secret Manager) and are read from mounted files at runtime.
