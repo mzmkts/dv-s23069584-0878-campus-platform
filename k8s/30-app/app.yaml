@@ -6,8 +6,6 @@ metadata:
 data:
   APP_NAME: photo-gallery
   APP_OWNER: "Akhmetzhanov Kalzhan (s23069584)"
-  APP_VERSION: "${APP_VERSION}"
-  GIT_SHA: "${GIT_SHA}"
   LOG_LEVEL: INFO
   LOG_FORMAT: json
   # variant: password policy
@@ -65,6 +63,10 @@ spec:
             - {name: http, containerPort: 8000}
           envFrom:
             - configMapRef: {name: dv-s23069584-0878-app-config}
+          # version lives in the pod template (not the ConfigMap) so that `rollout undo` rolls it back too
+          env:
+            - {name: APP_VERSION, value: "${APP_VERSION}"}
+            - {name: GIT_SHA, value: "${GIT_SHA}"}
           startupProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 3
