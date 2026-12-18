@@ -46,6 +46,8 @@ data:
       GRANT USAGE, SELECT ON SEQUENCES TO app_rw;
     ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public
       GRANT SELECT ON TABLES TO app_ro;
+    ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public
+      GRANT SELECT ON SEQUENCES TO app_ro;
 
     -- read-only monitoring (postgres_exporter, Grafana) without any write right
     GRANT pg_monitor TO app_ro;
