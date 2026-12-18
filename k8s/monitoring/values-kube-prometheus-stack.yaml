@@ -1,0 +1,56 @@
+# Slimmed kube-prometheus-stack for a 2-node k3s cluster.
+fullnameOverride: dv-s23069584-0878-prom
+
+alertmanager:
+  enabled: false # alerts are visible in Prometheus /alerts and Grafana; add a receiver in production
+
+# k3s embeds these components, so the default scrape targets would stay "down"
+kubeEtcd: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeControllerManager: {enabled: false}
+kubeProxy: {enabled: false}
+
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    # pick up our ServiceMonitors / PrometheusRules from every namespace
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    nodeSelector:
+      dv/tier: data
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {memory: 1280Mi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: ["ReadWriteOnce"]
+          resources: {requests: {storage: 10Gi}}
+
+grafana:
+  admin:
+    existingSecret: dv-s23069584-0878-grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  # dashboards from ConfigMaps labelled grafana_dashboard=1 (see dashboards/)
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://dv-s23069584-0878-loki.logging.svc:3100
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 384Mi}
+
+prometheus-node-exporter:
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}
+    limits: {memory: 64Mi}

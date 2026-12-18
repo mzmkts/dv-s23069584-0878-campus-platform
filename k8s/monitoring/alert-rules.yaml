@@ -1,0 +1,57 @@
+# Variant thresholds: 5xx error rate > 3 %, p95 latency > 400 ms.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: dv-s23069584-0878-alerts
+  namespace: monitoring
+  labels: {app: dv-s23069584-0878}
+spec:
+  groups:
+    - name: photo-gallery.slo
+      rules:
+        - alert: PhotoGalleryHighErrorRate
+          # alert_error_rate_pct = 3
+          expr: |
+            100 * sum(rate(http_requests_total{status=~"5.."}[2m]))
+                / clamp_min(sum(rate(http_requests_total[2m])), 1e-9) > 3
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: "5xx error rate above 3% ({{ $value | printf \"%.1f\" }}%)"
+        - alert: PhotoGalleryHighLatencyP95
+          # alert_p95_ms = 400
+          expr: |
+            1000 * histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket[2m]))) > 400
+          for: 1m
+          labels: {severity: warning}
+          annotations:
+            summary: "p95 latency above 400 ms ({{ $value | printf \"%.0f\" }} ms)"
+    - name: photo-gallery.platform
+      rules:
+        - alert: PhotoGalleryDown
+          expr: absent(up{job="dv-s23069584-0878-app"} == 1)
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: "no photo-gallery replica is being scraped as up"
+        - alert: PostgresDown
+          expr: pg_up == 0 or absent(pg_up)
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: "PostgreSQL is not reachable by the exporter"
+        - alert: PodRestartingOften
+          expr: increase(kube_pod_container_status_restarts_total{namespace="dv-s23069584-0878"}[15m]) > 3
+          for: 0m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.pod }} restarted more than 3 times in 15 minutes"
+        - alert: NodeDiskAlmostFull
+          expr: |
+            100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay",mountpoint="/"}
+                       / node_filesystem_size_bytes{fstype!~"tmpfs|overlay",mountpoint="/"}) > 85
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "disk on {{ $labels.instance }} is {{ $value | printf \"%.0f\" }}% full"
