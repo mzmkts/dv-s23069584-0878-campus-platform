@@ -5,6 +5,7 @@ default chains (instance role / service account / env), which is what the
 project requires. boto3 also honours AWS_ENDPOINT_URL (moto, MinIO...).
 """
 
+import os
 from pathlib import Path
 
 
@@ -50,7 +51,8 @@ class GCSStorage:
     def __init__(self, bucket: str):
         from google.cloud import storage
 
-        self.bucket = storage.Client().bucket(bucket)
+        # the project id comes from GOOGLE_CLOUD_PROJECT (set in the ConfigMap); credentials from the metadata server
+        self.bucket = storage.Client(project=os.environ.get("GOOGLE_CLOUD_PROJECT") or None).bucket(bucket)
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self.bucket.blob(key).upload_from_string(data, content_type=content_type)

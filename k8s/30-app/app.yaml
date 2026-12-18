@@ -15,6 +15,7 @@ data:
   PASSWORD_REQUIRE_SYMBOL: "false"
   # files (photos) go to Cloud Storage through the node's service account (ADC, no keys)
   STORAGE_BACKEND: gcs
+  GOOGLE_CLOUD_PROJECT: "${PROJECT_ID}"
   BUCKET: "${BUCKET_FILES}"
   # app connects as app_rw; the password comes from DB_PASSWORD_FILE (External Secrets)
   DB_URL: "postgresql+psycopg://app_rw:${DB_PASSWORD}@dv-s23069584-0878-postgres:5432/photos"
