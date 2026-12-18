@@ -1,0 +1,79 @@
+# Release on a semver tag (v1.2.3): the image already built for this commit is re-tagged
+# with the semver tag (no rebuild: what was tested is what ships), then deployed to
+# "prod" behind a GitHub Environment with REQUIRED REVIEWERS (Settings -> Environments).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  id-token: write
+  contents: write # create the GitHub Release
+
+env:
+  PREFIX: dv-s23069584-0878
+  REGISTRY: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/dv-s23069584-0878-images
+  GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  GCP_ZONE: ${{ vars.GCP_ZONE }}
+  SERVER_NAME: ${{ vars.SERVER_NAME }}
+
+jobs:
+  images:
+    name: tag-images-with-semver
+    runs-on: ubuntu-latest
+    if: ${{ vars.GCP_WIF_PROVIDER != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
+      - name: Build the SHA image if main's CD did not push it yet
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          if ! gcloud artifacts docker images describe "$REGISTRY/campus-app:$SHA" >/dev/null 2>&1; then
+            docker build -t "$REGISTRY/campus-app:$SHA" . && docker push "$REGISTRY/campus-app:$SHA"
+          fi
+          if ! gcloud artifacts docker images describe "$REGISTRY/ops:$SHA" >/dev/null 2>&1; then
+            docker build -f ops/Dockerfile -t "$REGISTRY/ops:$SHA" . && docker push "$REGISTRY/ops:$SHA"
+          fi
+      - name: Add the semver tag to both images (same digest)
+        env:
+          SHA: ${{ github.sha }}
+          VER: ${{ github.ref_name }}
+        run: |
+          for img in campus-app ops; do
+            gcloud artifacts docker tags add "$REGISTRY/$img:$SHA" "$REGISTRY/$img:$VER" \
+              || echo "tag $VER already exists on $img (ok)"
+          done
+      - name: Upload the release bundle
+        env:
+          VER: ${{ github.ref_name }}
+        run: |
+          tar -czf bundle.tgz k8s ops
+          gcloud storage cp bundle.tgz "gs://$PREFIX-artifacts/releases/$VER.tgz"
+
+  deploy-prod:
+    name: deploy-prod
+    needs: images
+    runs-on: ubuntu-latest
+    environment: prod # <- required reviewers: the job waits for a human approval here
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Deploy the semver tag on the k3s server (IAP SSH)
+        run: .github/scripts/remote-deploy.sh "${{ github.ref_name }}"
+      - name: Smoke test
+        run: ops/healthcheck.sh "http://${{ vars.SERVER_IP }}" "${{ github.ref_name }}"
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" --generate-notes --title "${{ github.ref_name }}" --verify-tag
