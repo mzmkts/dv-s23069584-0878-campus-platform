@@ -58,13 +58,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: trivy config (Terraform + Kubernetes manifests), fails on HIGH/CRITICAL
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: config
           scan-ref: .
           severity: HIGH,CRITICAL
           exit-code: "1"
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
 
   password-policy:
     name: gate-password-policy
@@ -88,13 +88,13 @@ jobs:
       - name: build app image
         run: docker build -t campus-app:ci .
       - name: trivy image scan (fails on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: campus-app:ci
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
       - name: image size and user (evidence for the report)
         run: |
           docker images campus-app:ci --format 'size: {{.Size}}'
@@ -102,10 +102,10 @@ jobs:
       - name: build ops image
         run: docker build -f ops/Dockerfile -t ops:ci .
       - name: trivy scan ops image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ops:ci
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
