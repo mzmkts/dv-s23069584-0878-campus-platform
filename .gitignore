@@ -18,3 +18,10 @@ data/
 # keys
 *.pem
 *.key
+*.tfplan
+crash.log
+.terraform/
+!.terraform.lock.hcl
+terraform.tfvars
+dist/
+*.tgz
