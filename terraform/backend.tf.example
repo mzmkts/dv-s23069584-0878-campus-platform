@@ -1,0 +1,8 @@
+# Optional: remote state (a plus). Create the bucket by hand once (it must outlive
+# `terraform destroy`), rename this file to backend.tf, then run `terraform init -migrate-state`.
+terraform {
+  backend "gcs" {
+    bucket = "dv-s23069584-0878-tfstate"
+    prefix = "platform"
+  }
+}

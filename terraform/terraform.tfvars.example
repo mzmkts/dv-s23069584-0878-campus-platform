@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (git-ignored) and adjust.
+project_id            = "YOUR-GCP-PROJECT-ID"
+resource_prefix       = "dv-s23069584-0878"
+vpc_cidr              = "10.164.0.0/16"
+backup_retention_days = 7
+
+region      = "us-central1"
+zone        = "us-central1-a"
+iap_ssh     = true                       # SSH only through IAP (no port 22 on the internet)
+github_repo = "YOUR-GITHUB-USER/dv-s23069584-0878-campus-platform"
