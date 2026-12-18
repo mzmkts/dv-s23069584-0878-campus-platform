@@ -14,3 +14,7 @@ deploy
 *.md
 Makefile
 compose.yaml
+terraform
+k8s
+docs
+scripts

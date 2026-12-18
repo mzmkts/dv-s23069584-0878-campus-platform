@@ -1,0 +1,17 @@
+# My personal variant (CSS4003 DevOps 2). Single source of truth: every value below
+# is applied in code/config and listed in docs/REPORT.md section 0.
+# Do not share this file's values with other students.
+theme: Photo gallery            # APP_NAME=photo-gallery, items are photos (/api/photos)
+resource_prefix: dv-s23069584-0878
+vpc_cidr: 10.164.0.0/16
+db_engine: postgresql
+clickhouse_required: yes
+cluster: k3s-2-nodes
+logging_stack: loki-alloy
+password_min_length: 16
+password_require_symbol: no
+hpa_cpu_target: 60
+alert_error_rate_pct: 3
+alert_p95_ms: 400
+backup_cron_utc: "13 3 * * *"
+backup_retention_days: 7
