@@ -64,7 +64,8 @@ kubectl -n "$NS" create secret docker-registry gar-pull \
   --docker-password="$(gcloud auth print-access-token)" \
   --dry-run=client -o yaml | kubectl apply -f -
 
-if [[ "$FIRST" == "--first-time" ]] || ! kubectl get crd externalsecrets.external-secrets.io >/dev/null 2>&1; then
+if [[ "$FIRST" == "--first-time" ]] || ! kubectl get crd externalsecrets.external-secrets.io >/dev/null 2>&1 \
+   || ! kubectl get crd prometheusrules.monitoring.coreos.com >/dev/null 2>&1; then
   echo "== add-ons missing: installing External Secrets, monitoring and logging (first deploy)"
   bash "$REL/ops/bootstrap-cluster.sh"
 fi
