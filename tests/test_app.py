@@ -86,3 +86,18 @@ def test_secrets_from_files(tmp_path, monkeypatch):
     assert s.secret_key == GOOD_KEY
     assert s.db_url == "postgresql+psycopg://app_rw:p%40ss%2Fword@db:5432/campus"
     assert s.db_engine == "postgresql"
+
+
+def test_password_policy_without_symbol_requirement():
+    # variant: min length 16, symbol NOT required
+    ok = check_password("Abcdefghijklmn1Z", min_length=16, require_symbol=False)
+    assert ok["ok"] is True and "has_symbol" not in ok["rules"]
+    assert check_password("Abcdefghijkl1Z", min_length=16, require_symbol=False)["ok"] is False
+    assert check_password("Abcdefghijklmn1Z", min_length=16, require_symbol=True)["ok"] is False
+
+
+def test_photos_api_alias(client):
+    r = client.post("/api/photos", json={"title": "Sunset", "description": "Almaty"})
+    assert r.status_code == 201
+    assert client.get(f"/api/photos/{r.json()['id']}").json()["title"] == "Sunset"
+    assert any(i["title"] == "Sunset" for i in client.get("/api/items").json())

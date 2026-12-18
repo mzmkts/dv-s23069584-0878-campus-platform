@@ -142,12 +142,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             items_total.set(db.count_items())
         return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
+    @app.get("/api/photos", response_model=list[ItemOut])
     @app.get("/api/items", response_model=list[ItemOut])
     def list_items(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
         with db.session() as s:
             rows = s.scalars(select(Item).order_by(Item.id).limit(limit).offset(offset)).all()
             return [to_out(i) for i in rows]
 
+    @app.post("/api/photos", response_model=ItemOut, status_code=201)
     @app.post("/api/items", response_model=ItemOut, status_code=201)
     def create_item(body: ItemIn):
         with db.session() as s:
@@ -163,11 +165,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "item not found")
         return item
 
+    @app.get("/api/photos/{item_id}", response_model=ItemOut)
     @app.get("/api/items/{item_id}", response_model=ItemOut)
     def get_item(item_id: int):
         with db.session() as s:
             return to_out(get_or_404(s, item_id))
 
+    @app.put("/api/photos/{item_id}", response_model=ItemOut)
     @app.put("/api/items/{item_id}", response_model=ItemOut)
     def update_item(item_id: int, body: ItemIn):
         with db.session() as s:
@@ -177,6 +181,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.analytics.record("update", item.id)
             return to_out(item)
 
+    @app.delete("/api/photos/{item_id}", status_code=204)
     @app.delete("/api/items/{item_id}", status_code=204)
     def delete_item(item_id: int):
         with db.session() as s:
@@ -185,6 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.analytics.record("delete", item_id)
         return Response(status_code=204)
 
+    @app.post("/api/photos/{item_id}/attachment", response_model=ItemOut)
     @app.post("/api/items/{item_id}/attachment", response_model=ItemOut)
     async def upload(item_id: int, file: UploadFile):
         data = await file.read()
@@ -200,6 +206,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.analytics.record("attach", item.id)
             return to_out(item)
 
+    @app.get("/api/photos/{item_id}/attachment")
     @app.get("/api/items/{item_id}/attachment")
     def download(item_id: int):
         with db.session() as s:
@@ -212,7 +219,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/admin/check-password")
     def password_policy(body: PasswordIn):
-        return check_password(body.password, settings.password_min_length)
+        return check_password(body.password, settings.password_min_length, settings.password_require_symbol)
 
     return app
 
