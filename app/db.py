@@ -33,13 +33,16 @@ class Database:
 
     def create_schema(self) -> None:
         Base.metadata.create_all(self.engine)
-        if self.engine.dialect.name == "postgresql":
-            # app_ro is the backup/monitoring role: pg_dump also reads sequence values
-            with self.engine.begin() as conn:
-                conn.execute(text("GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app_ro"))
-                conn.execute(
-                    text("ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public GRANT SELECT ON SEQUENCES TO app_ro")
-                )
+
+    def grant_backup_role(self) -> None:
+        """Run by the migration Job as admin: app_ro (backups, monitoring) may read sequences too."""
+        if self.engine.dialect.name != "postgresql":
+            return
+        with self.engine.begin() as conn:
+            conn.execute(text("GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app_ro"))
+            conn.execute(
+                text("ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public GRANT SELECT ON SEQUENCES TO app_ro")
+            )
 
     def session(self) -> Session:
         return self.sessions()
