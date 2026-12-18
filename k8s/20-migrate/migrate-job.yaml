@@ -1,0 +1,44 @@
+# Creates the tables as `admin` (DDL). The app itself runs as app_rw, which has no DDL
+# right (it cannot DROP TABLE). deploy.sh deletes and re-applies this Job on each deploy.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dv-s23069584-0878-migrate
+  namespace: dv-s23069584-0878
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      imagePullSecrets:
+        - name: gar-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: migrate
+          image: ${APP_IMAGE}
+          command: ["python", "-c"]
+          args:
+            - |
+              import os
+              from urllib.parse import quote
+              from app.db import Database
+              pw = open(os.environ["DB_PASSWORD_FILE"]).read().strip()
+              Database(f"postgresql+psycopg://admin:{quote(pw, safe='')}@dv-s23069584-0878-postgres:5432/photos").create_schema()
+              print("schema ready")
+          env:
+            - {name: DB_PASSWORD_FILE, value: /secrets/admin/password}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: admin, mountPath: /secrets/admin, readOnly: true}
+      volumes:
+        - name: admin
+          secret: {secretName: dv-s23069584-0878-db-admin}

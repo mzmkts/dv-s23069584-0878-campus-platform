@@ -1,0 +1,142 @@
+# Self-hosted PostgreSQL (variant db_engine). Runs on the private "data" node, exposed
+# only as a ClusterIP Service: it is not reachable from the internet.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dv-s23069584-0878-postgres-init
+  namespace: dv-s23069584-0878
+data:
+  10-roles.sh: |
+    # Runs once, on first start of an empty data directory.
+    # Roles: admin (DDL owner), app_rw (DML only), app_ro (SELECT only).
+    set -euo pipefail
+    rd() { tr -d '\n' < "$1"; }
+    ADMIN_PW="$(rd /secrets/admin/password)"
+    RW_PW="$(rd /secrets/app-rw/password)"
+    RO_PW="$(rd /secrets/app-ro/password)"
+
+    # Password policy (variant): min length 16, upper + lower + digit, symbol NOT required.
+    MIN_LEN=16
+    check() {
+      local pw="$1"
+      [ "${#pw}" -ge "$MIN_LEN" ] && [[ "$pw" =~ [A-Z] ]] && [[ "$pw" =~ [a-z] ]] && [[ "$pw" =~ [0-9] ]] \
+        || { echo "password policy violated (min $MIN_LEN chars, upper+lower+digit)" >&2; exit 1; }
+    }
+    check "$ADMIN_PW"; check "$RW_PW"; check "$RO_PW"
+
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+      -v admin_pw="$ADMIN_PW" -v rw_pw="$RW_PW" -v ro_pw="$RO_PW" <<'SQL'
+    SET password_encryption = 'scram-sha-256';
+    CREATE ROLE admin  LOGIN PASSWORD :'admin_pw';
+    CREATE ROLE app_rw LOGIN PASSWORD :'rw_pw' CONNECTION LIMIT 50;
+    CREATE ROLE app_ro LOGIN PASSWORD :'ro_pw' CONNECTION LIMIT 20;
+
+    ALTER DATABASE photos OWNER TO admin;
+    REVOKE ALL ON DATABASE photos FROM PUBLIC;
+    GRANT CONNECT ON DATABASE photos TO admin, app_rw, app_ro;
+
+    ALTER SCHEMA public OWNER TO admin;
+    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+    GRANT USAGE ON SCHEMA public TO app_rw, app_ro;
+
+    -- Tables are created by admin (migration Job), so grants follow via default privileges.
+    ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_rw;
+    ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public
+      GRANT USAGE, SELECT ON SEQUENCES TO app_rw;
+    ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public
+      GRANT SELECT ON TABLES TO app_ro;
+
+    -- read-only monitoring (postgres_exporter, Grafana) without any write right
+    GRANT pg_monitor TO app_ro;
+    SQL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-s23069584-0878-postgres
+  namespace: dv-s23069584-0878
+  labels: {app: postgres}
+spec:
+  clusterIP: None
+  selector: {app: postgres}
+  ports:
+    - {name: pg, port: 5432, targetPort: 5432}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dv-s23069584-0878-postgres
+  namespace: dv-s23069584-0878
+spec:
+  serviceName: dv-s23069584-0878-postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      nodeSelector:
+        dv/tier: data
+      securityContext:
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: postgres:17.6
+          args:
+            - -c
+            - shared_preload_libraries=passwordcheck
+            - -c
+            - password_encryption=scram-sha-256
+            - -c
+            - listen_addresses=*
+            - -c
+            - log_connections=on
+          env:
+            - {name: POSTGRES_USER, value: pgsuper}
+            - {name: POSTGRES_DB, value: photos}
+            - {name: POSTGRES_PASSWORD_FILE, value: /secrets/superuser/password}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - {name: pg, containerPort: 5432}
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pgsuper", "-d", "photos"]
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pgsuper", "-d", "photos"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 768Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d}
+            - {name: s-superuser, mountPath: /secrets/superuser, readOnly: true}
+            - {name: s-admin, mountPath: /secrets/admin, readOnly: true}
+            - {name: s-rw, mountPath: /secrets/app-rw, readOnly: true}
+            - {name: s-ro, mountPath: /secrets/app-ro, readOnly: true}
+      volumes:
+        - name: init
+          configMap: {name: dv-s23069584-0878-postgres-init}
+        - name: s-superuser
+          secret: {secretName: dv-s23069584-0878-db-superuser}
+        - name: s-admin
+          secret: {secretName: dv-s23069584-0878-db-admin}
+        - name: s-rw
+          secret: {secretName: dv-s23069584-0878-db-app-rw}
+        - name: s-ro
+          secret: {secretName: dv-s23069584-0878-db-app-ro}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 10Gi
