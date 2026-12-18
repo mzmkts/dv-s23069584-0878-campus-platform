@@ -62,7 +62,9 @@ class GCSStorage:
 
     def check(self) -> bool:
         try:
-            return self.bucket.exists()
+            # objects.list is covered by the objectAdmin role; buckets.get (bucket.exists) is not
+            next(iter(self.bucket.list_blobs(max_results=1)), None)
+            return True
         except Exception:
             return False
 
