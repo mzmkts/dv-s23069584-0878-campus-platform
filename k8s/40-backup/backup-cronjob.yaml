@@ -1,0 +1,50 @@
+# Variant backup_cron_utc = "13 3 * * *" (03:13 UTC daily). pg_dump runs as app_ro
+# (SELECT only) and uploads to Cloud Storage; the bucket's lifecycle rule deletes objects after
+# backup_retention_days = 7 (terraform/storage.tf). The pod uses the node service account: no keys.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dv-s23069584-0878-pg-backup
+  namespace: dv-s23069584-0878
+spec:
+  schedule: "13 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          imagePullSecrets:
+            - name: gar-pull
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+          containers:
+            - name: backup
+              image: ${OPS_IMAGE}
+              command: ["/ops/backup.sh"]
+              env:
+                - {name: PGHOST, value: dv-s23069584-0878-postgres}
+                - {name: PGDATABASE, value: photos}
+                - {name: PGUSER, value: app_ro}
+                - {name: PGPASSWORD_FILE, value: /secrets/ro/password}
+                - {name: BACKUP_BUCKET, value: "${BUCKET_BACKUPS}"}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {cpu: 500m, memory: 256Mi}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+                - {name: ro, mountPath: /secrets/ro, readOnly: true}
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: ro
+              secret: {secretName: dv-s23069584-0878-db-app-ro}
