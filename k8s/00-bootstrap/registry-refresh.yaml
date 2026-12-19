@@ -50,21 +50,30 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: refresh
-              # official Google Cloud CLI image (includes kubectl)
+              # Google Cloud CLI image: only curl + python are used (the :stable tag no longer
+              # ships kubectl, which silently broke this job). The pull secret is written
+              # through the Kubernetes API with the pod's ServiceAccount token.
               image: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable
               command: ["/bin/sh", "-ec"]
-              env:
-                # cluster DNS cannot resolve metadata.google.internal: use the metadata IP
-                - {name: GCE_METADATA_HOST, value: "169.254.169.254"}
-                - {name: GCE_METADATA_ROOT, value: "169.254.169.254"}
-                - {name: GCE_METADATA_IP, value: "169.254.169.254"}
               args:
                 - |
-                  TOKEN="$(gcloud auth print-access-token)"
-                  kubectl create secret docker-registry gar-pull \
-                    --docker-server="${REGION}-docker.pkg.dev" \
-                    --docker-username=oauth2accesstoken --docker-password="$TOKEN" \
-                    --dry-run=client -o yaml | kubectl apply -f -
+                  SERVER="${REGION}-docker.pkg.dev"
+                  TOKEN="$(curl -sf -H 'Metadata-Flavor: Google' \
+                    http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token \
+                    | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')"
+                  AUTH="$(printf 'oauth2accesstoken:%s' "$TOKEN" | base64 -w0)"
+                  DCJ="$(printf '{"auths":{"%s":{"username":"oauth2accesstoken","password":"%s","auth":"%s"}}}' "$SERVER" "$TOKEN" "$AUTH" | base64 -w0)"
+                  API="https://kubernetes.default.svc/api/v1/namespaces/$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)/secrets"
+                  SA=/var/run/secrets/kubernetes.io/serviceaccount
+                  BODY="{\"apiVersion\":\"v1\",\"kind\":\"Secret\",\"metadata\":{\"name\":\"gar-pull\"},\"type\":\"kubernetes.io/dockerconfigjson\",\"data\":{\".dockerconfigjson\":\"$DCJ\"}}"
+                  CODE="$(curl -s -o /dev/null -w '%{http_code}' --cacert $SA/ca.crt -H "Authorization: Bearer $(cat $SA/token)" \
+                    -X PUT -H 'Content-Type: application/json' -d "$BODY" "$API/gar-pull")"
+                  if [ "$CODE" = "404" ]; then
+                    CODE="$(curl -s -o /dev/null -w '%{http_code}' --cacert $SA/ca.crt -H "Authorization: Bearer $(cat $SA/token)" \
+                      -X POST -H 'Content-Type: application/json' -d "$BODY" "$API")"
+                  fi
+                  echo "gar-pull refresh: HTTP $CODE"
+                  [ "$CODE" = "200" ] || [ "$CODE" = "201" ]
               resources:
                 requests: {cpu: 20m, memory: 128Mi}
                 limits: {cpu: 500m, memory: 512Mi}
